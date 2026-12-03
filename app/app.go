@@ -17,8 +17,14 @@ import (
 	"github.com/rszyma/kanata-tray/status_icons"
 )
 
+type Settings struct {
+	LayerIcons   LayerIcons
+	LogFilepath  string
+	ConfigFolder string
+}
+
 type SystrayApp struct {
-	logFilepath string
+	settings Settings
 
 	concurrentPresets bool
 
@@ -33,7 +39,6 @@ type SystrayApp struct {
 	presetLogFiles           []*os.File
 
 	currentIcon status_icons.Icon
-	layerIcons  LayerIcons
 
 	togglePresetCh   chan int // the value sent in channel is an index of preset
 	startPresetCh    chan int // the value sent in channel is an index of preset
@@ -53,17 +58,14 @@ type SystrayApp struct {
 
 type Opts struct {
 	MenuTemplate           []PresetMenuEntry
-	LayerIcons             LayerIcons
 	AllowConcurrentPresets bool
-	LogFilepath            string
 }
 
-func NewSystrayApp(opts Opts) *SystrayApp {
+func NewSystrayApp(opts Opts, settings Settings) *SystrayApp {
 	return &SystrayApp{
-		logFilepath:          opts.LogFilepath,
+		settings:             settings,
 		presets:              opts.MenuTemplate,
 		scheduledPresetIndex: -1,
-		layerIcons:           opts.LayerIcons,
 		concurrentPresets:    opts.AllowConcurrentPresets,
 	}
 }
@@ -161,7 +163,7 @@ func (a *SystrayApp) runPreset(presetIndex int, runner *runner_pkg.Runner) {
 	a.presetCancelFuncs[presetIndex] = cancel
 }
 
-func (a *SystrayApp) StartProcessingLoop(runner *runner_pkg.Runner, configFolder string) {
+func (a *SystrayApp) StartProcessingLoop(runner *runner_pkg.Runner) {
 	a.setIcon(status_icons.Pause)
 
 	serverMessageCh := runner.ServerMessageCh()
@@ -174,13 +176,13 @@ func (a *SystrayApp) StartProcessingLoop(runner *runner_pkg.Runner, configFolder
 
 			if event.Item.LayerChange != nil {
 				icon := status_icons.Default
-				if layerIcon := a.layerIcons.IconForLayerName(event.PresetName, event.Item.LayerChange.NewLayer); layerIcon != nil {
+				if layerIcon := a.settings.LayerIcons.IconForLayerName(event.PresetName, event.Item.LayerChange.NewLayer); layerIcon != nil {
 					icon = *layerIcon
 				}
 				a.setIcon(icon)
 			}
 			if event.Item.LayerNames != nil {
-				mappedLayers := a.layerIcons.MappedLayers(event.PresetName)
+				mappedLayers := a.settings.LayerIcons.MappedLayers(event.PresetName)
 				for _, mappedLayerName := range mappedLayers {
 					found := slices.Contains(event.Item.LayerNames.Names, mappedLayerName)
 					if !found {
@@ -287,9 +289,9 @@ func (a *SystrayApp) StartProcessingLoop(runner *runner_pkg.Runner, configFolder
 				open.Start(filename)
 			}
 		case <-a.mOptions.ClickedCh:
-			open.Start(configFolder)
+			open.Start(a.settings.ConfigFolder)
 		case <-a.mShowLogs.ClickedCh:
-			open.Start(a.logFilepath)
+			open.Start(a.settings.LogFilepath)
 		case <-a.mQuit.ClickedCh:
 			log.Info("Clicked \"Exit tray button\", exiting.")
 			go func() {

@@ -207,16 +207,20 @@ func mainImpl() error {
 
 	runner := runner_pkg.NewRunner()
 
+	settings := app_pkg.Settings{
+		LayerIcons:   layerIcons,
+		LogFilepath:  logFilepath,
+		ConfigFolder: configFolder,
+	}
+
 	app := app_pkg.NewSystrayApp(app_pkg.Opts{
 		MenuTemplate:           menuTemplate,
-		LayerIcons:             layerIcons,
 		AllowConcurrentPresets: cfg.General.AllowConcurrentPresets,
-		LogFilepath:            logFilepath,
-	})
+	}, settings)
 
 	onReady := func() {
 		app.InitSystray()
-		go app.StartProcessingLoop(runner, configFolder)
+		go app.StartProcessingLoop(runner)
 		if cfg.General.ControlServerEnable {
 			go func() {
 				err = controlserver.RunControlServer(app, cfg.General.ControlServerPort)
