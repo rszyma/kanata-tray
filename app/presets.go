@@ -9,39 +9,22 @@ import (
 	"github.com/rszyma/kanata-tray/config"
 )
 
-type PresetMenuEntry struct {
-	IsSelectable bool
-	Preset       config.Preset
-	PresetName   string
-}
-
 type KanataStatus string
 
 const (
-	statusIdle     KanataStatus = "Kanata Status: Not Running (click to run)"
-	statusStarting KanataStatus = "Kanata Status: Starting..."
-	statusRunning  KanataStatus = "Kanata Status: Running (click to stop)"
-	statusCrashed  KanataStatus = "Kanata Status: Crashed (click to restart)"
+	StatusIdle     KanataStatus = "idle"
+	StatusStarting KanataStatus = "starting"
+	StatusRunning  KanataStatus = "running"
+	StatusCrashed  KanataStatus = "crashed"
 )
 
-func (m *PresetMenuEntry) Title(status KanataStatus) string {
-	switch status {
-	case statusIdle:
-		return "Preset: " + m.PresetName
-	case statusRunning:
-		return "> Preset: " + m.PresetName
-	case statusCrashed:
-		return "[ERR] Preset: " + m.PresetName
-	}
-	return "Preset: " + m.PresetName
+type Preset struct {
+	Name   string
+	Config config.Preset
 }
 
-func (m *PresetMenuEntry) Tooltip() string {
-	return "Switch to preset: " + m.PresetName
-}
-
-func MenuTemplateFromConfig(cfg config.Config) ([]PresetMenuEntry, error) {
-	presets := []PresetMenuEntry{}
+func PresetsFromConfig(cfg config.Config) ([]Preset, error) {
+	presets := []Preset{}
 
 	for m := cfg.Presets.Front(); m != nil; m = m.Next() {
 		presetName := m.Key
@@ -78,13 +61,7 @@ func MenuTemplateFromConfig(cfg config.Config) ([]PresetMenuEntry, error) {
 			}
 		}
 
-		entry := PresetMenuEntry{
-			IsSelectable: true,
-			Preset:       *preset,
-			PresetName:   presetName,
-		}
-
-		presets = append(presets, entry)
+		presets = append(presets, Preset{Name: presetName, Config: *preset})
 	}
 
 	return presets, nil

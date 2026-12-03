@@ -16,7 +16,7 @@ func (a *SystrayApp) StopPreset(presetName string) error {
 func (a *SystrayApp) StopAllPresets() error {
 	for i, status := range a.statuses {
 		switch status {
-		case statusRunning, statusStarting:
+		case StatusRunning, StatusStarting:
 			a.stopPresetChan <- i
 		}
 	}
@@ -43,10 +43,10 @@ func (a *SystrayApp) TogglePreset(presetName string) (msg string, err error) {
 		return "", fmt.Errorf("app.indexFromPresetName: %v", err)
 	}
 	switch a.statuses[i] {
-	case statusRunning, statusStarting:
+	case StatusRunning, StatusStarting:
 		a.stopPresetChan <- i
 		return "stopped", nil
-	case statusIdle, statusCrashed:
+	case StatusIdle, StatusCrashed:
 		a.startPresetCh <- i
 		return "started", nil
 	}
@@ -59,7 +59,7 @@ func (a *SystrayApp) ToggleAllDefaultPresets() (msg string, err error) {
 	stoppedPresetsCount := 0
 	for i, preset := range a.presets {
 		status := a.statuses[i]
-		if preset.Preset.Autorun && (status == statusRunning || status == statusStarting) {
+		if preset.Config.Autorun && (status == StatusRunning || status == StatusStarting) {
 			a.stopPresetChan <- i
 			stoppedPresetsCount += 1
 		}

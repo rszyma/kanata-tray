@@ -32,7 +32,7 @@ type SystrayApp struct {
 	// Value -1 denotes that no config is scheduled to run.
 	scheduledPresetIndex int
 
-	presets                  []PresetMenuEntry
+	presets                  []Preset
 	statuses                 []KanataStatus
 	presetCancelFuncs        []context.CancelFunc // cancel functions can be nil
 	presetAutorestartLimiter []RestartLimiter
@@ -57,14 +57,14 @@ type SystrayApp struct {
 }
 
 type Opts struct {
-	MenuTemplate           []PresetMenuEntry
+	Presets                []Preset
 	AllowConcurrentPresets bool
 }
 
 func NewSystrayApp(opts Opts, settings Settings) *SystrayApp {
 	return &SystrayApp{
 		settings:             settings,
-		presets:              opts.MenuTemplate,
+		presets:              opts.Presets,
 		scheduledPresetIndex: -1,
 		concurrentPresets:    opts.AllowConcurrentPresets,
 	}
@@ -78,16 +78,13 @@ func (a *SystrayApp) InitSystray() *SystrayApp {
 	a.setIcon(status_icons.Default)
 	systray.SetTooltip("kanata-tray")
 
-	for _, entry := range a.presets {
-		menuItem := systray.AddMenuItem(entry.Title(statusIdle), entry.Tooltip())
-		if !entry.IsSelectable {
-			menuItem.Disable()
-		}
+	for _, p := range a.presets {
+		menuItem := systray.AddMenuItem(presetTitle(p.Name, StatusIdle), "Switch to preset: "+p.Name)
 		a.mPresets = append(a.mPresets, menuItem)
 
-		statusItem := menuItem.AddSubMenuItem(string(statusIdle), "kanata status for this preset")
+		statusItem := menuItem.AddSubMenuItem(statusText(StatusIdle), "kanata status for this preset")
 		a.mPresetStatuses = append(a.mPresetStatuses, statusItem)
-		a.statuses = append(a.statuses, statusIdle)
+		a.statuses = append(a.statuses, StatusIdle)
 
 		a.presetCancelFuncs = append(a.presetCancelFuncs, nil)
 
@@ -115,10 +112,10 @@ func (a *SystrayApp) InitSystray() *SystrayApp {
 
 func (a *SystrayApp) runPreset(presetIndex int, runner *runner_pkg.Runner) {
 	if !a.concurrentPresets && a.isAnyPresetRunning() {
-		log.Infof("Switching preset to '%s'", a.presets[presetIndex].PresetName)
+		log.Infof("Switching preset to '%s'", a.presets[presetIndex].Name)
 		for i := range a.presets {
 			a.cancel(i)
-			a.setStatus(i, statusIdle)
+			a.setStatus(i, StatusIdle)
 		}
 		if a.scheduledPresetIndex != -1 {
 			log.Warnf("the previously scheduled preset was not ran!")
@@ -128,38 +125,38 @@ func (a *SystrayApp) runPreset(presetIndex int, runner *runner_pkg.Runner) {
 		return
 	}
 
-	log.Infof("Running preset '%s'", a.presets[presetIndex].PresetName)
-	a.setStatus(presetIndex, statusStarting)
+	log.Infof("Running preset '%s'", a.presets[presetIndex].Name)
+	a.setStatus(presetIndex, StatusStarting)
 
 	a.presetLogFiles[presetIndex].Close()
 	var err error
 	a.presetLogFiles[presetIndex], err = os.CreateTemp("", "kanata_lastrun_*.log")
 	if err != nil {
 		log.Errorf("failed to create temp log file: %v", err)
-		a.setStatus(presetIndex, statusCrashed)
+		a.setStatus(presetIndex, StatusCrashed)
 		return
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	err = runner.Run(
 		ctx,
-		a.presets[presetIndex].PresetName,
-		a.presets[presetIndex].Preset.KanataExecutable,
-		a.presets[presetIndex].Preset.KanataConfig,
-		a.presets[presetIndex].Preset.TcpPort,
-		a.presets[presetIndex].Preset.Hooks,
-		a.presets[presetIndex].Preset.ExtraArgs,
-		a.presets[presetIndex].Preset.ExtraEnv,
+		a.presets[presetIndex].Name,
+		a.presets[presetIndex].Config.KanataExecutable,
+		a.presets[presetIndex].Config.KanataConfig,
+		a.presets[presetIndex].Config.TcpPort,
+		a.presets[presetIndex].Config.Hooks,
+		a.presets[presetIndex].Config.ExtraArgs,
+		a.presets[presetIndex].Config.ExtraEnv,
 		a.presetLogFiles[presetIndex],
 	)
 	if err != nil {
 		log.Errorf("runner.Run failed with: %v", err)
-		a.setStatus(presetIndex, statusCrashed)
+		a.setStatus(presetIndex, StatusCrashed)
 		cancel()
 		return
 	}
 	a.cancel(presetIndex)
-	a.setStatus(presetIndex, statusRunning)
+	a.setStatus(presetIndex, StatusRunning)
 	a.presetCancelFuncs[presetIndex] = cancel
 }
 
@@ -216,11 +213,11 @@ func (a *SystrayApp) StartProcessingLoop(runner *runner_pkg.Runner) {
 					kanataLogInfoSuffix = fmt.Sprintf("; see kanata logs at %s", kanataLogsFile)
 				}
 				log.Errorf("Kanata runner terminated with an error: %v%s", runnerPipelineErr, kanataLogInfoSuffix)
-				a.setStatus(i, statusCrashed)
+				a.setStatus(i, StatusCrashed)
 				a.setIcon(status_icons.Crash)
 
 				// exclude PostStopHookFailed from autorestart-on-crash, to not fall into a restart loop.
-				if a.presets[i].Preset.AutorestartOnCrash && !errors.Is(runnerPipelineErr, runner_pkg.PostStopHookFailed) {
+				if a.presets[i].Config.AutorestartOnCrash && !errors.Is(runnerPipelineErr, runner_pkg.PostStopHookFailed) {
 					attemptCount, isAllowed := a.presetAutorestartLimiter[i].BeginAttempt()
 					if isAllowed {
 						log.Infof("[autorestart-on-crash] Restarting [%d/%d]", attemptCount, AutorestartLimit)
@@ -232,7 +229,7 @@ func (a *SystrayApp) StartProcessingLoop(runner *runner_pkg.Runner) {
 				}
 			} else {
 				log.Infof("Previous kanata process terminated successfully")
-				a.setStatus(i, statusIdle)
+				a.setStatus(i, StatusIdle)
 				if a.isAnyPresetRunning() {
 					a.setIcon(status_icons.Default)
 				} else {
@@ -245,41 +242,41 @@ func (a *SystrayApp) StartProcessingLoop(runner *runner_pkg.Runner) {
 			}
 		case i := <-a.togglePresetCh:
 			switch a.statuses[i] {
-			case statusIdle:
+			case StatusIdle:
 				// run kanata
 				a.runPreset(i, runner)
-			case statusRunning:
+			case StatusRunning:
 				// stop kanata
 				a.cancel(i)
-			case statusCrashed:
+			case StatusCrashed:
 				// restart kanata (from crashed state)
 				a.presetAutorestartLimiter[i].Clear()
 				a.runPreset(i, runner)
 			}
 		case i := <-a.stopPresetChan:
 			switch a.statuses[i] {
-			case statusIdle:
+			case StatusIdle:
 				// already not running, do nothing
-			case statusRunning:
+			case StatusRunning:
 				// stop kanata
 				a.cancel(i)
-			case statusCrashed:
+			case StatusCrashed:
 				// already not running, do nothing
 			}
 		case i := <-a.startPresetCh:
 			switch a.statuses[i] {
-			case statusIdle:
+			case StatusIdle:
 				// run kanata
 				a.runPreset(i, runner)
-			case statusRunning:
+			case StatusRunning:
 				// alredy running, do nothing
-			case statusCrashed:
+			case StatusCrashed:
 				// restart kanata (from crashed state)
 				a.presetAutorestartLimiter[i].Clear()
 				a.runPreset(i, runner)
 			}
 		case i := <-a.openPresetLogsCh:
-			presetName := a.presets[i].PresetName
+			presetName := a.presets[i].Name
 			f := a.presetLogFiles[i]
 			if f == nil {
 				log.Warnf("No log file found for preset '%s'", presetName)
@@ -306,7 +303,7 @@ func (a *SystrayApp) StartProcessingLoop(runner *runner_pkg.Runner) {
 func (a *SystrayApp) Autorun() {
 	autoranOnePreset := false
 	for i, preset := range a.presets {
-		if preset.Preset.Autorun {
+		if preset.Config.Autorun {
 			if !a.concurrentPresets {
 				if !autoranOnePreset {
 					autoranOnePreset = true
@@ -328,10 +325,10 @@ func (a *SystrayApp) Cleanup() {
 		running := []string{}
 		for i := range a.presets {
 			switch a.statuses[i] {
-			case statusRunning, statusStarting:
-				running = append(running, a.presets[i].PresetName)
+			case StatusRunning, StatusStarting:
+				running = append(running, a.presets[i].Name)
 				a.cancel(i)
-			case statusIdle, statusCrashed: // noop
+			case StatusIdle, StatusCrashed: // noop
 			}
 		}
 		if len(running) == 0 {
@@ -348,7 +345,7 @@ func (a *SystrayApp) Cleanup() {
 
 func (a *SystrayApp) indexFromPresetName(presetName string) (int, error) {
 	for i, p := range a.presets {
-		if p.PresetName == presetName {
+		if p.Name == presetName {
 			return i, nil
 		}
 	}
@@ -356,13 +353,37 @@ func (a *SystrayApp) indexFromPresetName(presetName string) (int, error) {
 }
 
 func (a *SystrayApp) isAnyPresetRunning() bool {
-	return slices.Contains(a.statuses, statusRunning)
+	return slices.Contains(a.statuses, StatusRunning)
 }
 
 func (a *SystrayApp) setStatus(presetIndex int, status KanataStatus) {
 	a.statuses[presetIndex] = status
-	a.mPresetStatuses[presetIndex].SetTitle(string(status))
-	a.mPresets[presetIndex].SetTitle(a.presets[presetIndex].Title(status))
+	a.mPresetStatuses[presetIndex].SetTitle(statusText(status))
+	a.mPresets[presetIndex].SetTitle(presetTitle(a.presets[presetIndex].Name, status))
+}
+
+func statusText(status KanataStatus) string {
+	switch status {
+	case StatusStarting:
+		return "Kanata Status: Starting..."
+	case StatusRunning:
+		return "Kanata Status: Running (click to stop)"
+	case StatusCrashed:
+		return "Kanata Status: Crashed (click to restart)"
+	case StatusIdle:
+		return "Kanata Status: Not Running (click to run)"
+	}
+	return "Kanata Status: Unknown"
+}
+
+func presetTitle(presetName string, status KanataStatus) string {
+	switch status {
+	case StatusRunning:
+		return "> Preset: " + presetName
+	case StatusCrashed:
+		return "[ERR] Preset: " + presetName
+	}
+	return "Preset: " + presetName
 }
 
 // Cancels (stops) preset at given index, releasing immediately (non-blocking).

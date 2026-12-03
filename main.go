@@ -190,9 +190,9 @@ func mainImpl() error {
 	if err != nil {
 		return fmt.Errorf("while parsing config file %s: %v", cfgPath, err)
 	}
-	menuTemplate, err := app_pkg.MenuTemplateFromConfig(*cfg)
+	presets, err := app_pkg.PresetsFromConfig(*cfg)
 	if err != nil {
-		return fmt.Errorf("failed to create menu from config: %v", err)
+		return fmt.Errorf("failed to load presets from config: %v", err)
 	}
 	layerIcons := app_pkg.ResolveIcons(configFolder, cfg)
 
@@ -214,7 +214,7 @@ func mainImpl() error {
 	}
 
 	app := app_pkg.NewSystrayApp(app_pkg.Opts{
-		MenuTemplate:           menuTemplate,
+		Presets:                presets,
 		AllowConcurrentPresets: cfg.General.AllowConcurrentPresets,
 	}, settings)
 
