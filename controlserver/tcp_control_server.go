@@ -48,7 +48,7 @@ func (h handlers) notFound(w http.ResponseWriter, r *http.Request) (*struct{}, s
 }
 
 func (h handlers) stopSpecific(w http.ResponseWriter, r *http.Request) (*struct{}, string, error) {
-	presetName := chi.URLParam(r, "preset_name")
+	presetName := presetParam(r)
 	err := h.app.StopPreset(presetName)
 	if err != nil {
 		return nil, "", fmt.Errorf("app.StopPreset: %v", err)
@@ -65,7 +65,7 @@ func (h handlers) stopAll(w http.ResponseWriter, r *http.Request) (*struct{}, st
 }
 
 func (h handlers) startSpecific(w http.ResponseWriter, r *http.Request) (*struct{}, string, error) {
-	presetName := chi.URLParam(r, "preset_name")
+	presetName := presetParam(r)
 	err := h.app.StartPreset(presetName)
 	if err != nil {
 		return nil, "", fmt.Errorf("app.StartPreset: %v", err)
@@ -82,7 +82,7 @@ func (h handlers) startAllDefault(w http.ResponseWriter, r *http.Request) (*stru
 }
 
 func (h handlers) toggleSpecific(w http.ResponseWriter, r *http.Request) (*struct{}, string, error) {
-	presetName := chi.URLParam(r, "preset_name")
+	presetName := presetParam(r)
 	msg, err := h.app.TogglePreset(presetName)
 	if err != nil {
 		return nil, "", fmt.Errorf("app.TogglePreset: %v", err)

@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sync/atomic"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/labstack/gommon/log"
 )
 
@@ -56,4 +58,15 @@ func WrapGenericResp[R any](
 			}))
 		}
 	}
+}
+
+// chi matches on RawPath when the path has escapes that don't round-trip (e.g. %2F).
+func presetParam(r *http.Request) string {
+	p := chi.URLParam(r, "preset_name")
+	if r.URL.RawPath != "" {
+		if unescaped, err := url.PathUnescape(p); err == nil {
+			return unescaped
+		}
+	}
+	return p
 }
