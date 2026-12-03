@@ -17,9 +17,9 @@ import (
 	"github.com/spf13/pflag"
 
 	app_pkg "github.com/rszyma/kanata-tray/app"
-	"github.com/rszyma/kanata-tray/app/controlserver"
 	"github.com/rszyma/kanata-tray/config"
 	defaultconfig "github.com/rszyma/kanata-tray/config/default_config"
+	"github.com/rszyma/kanata-tray/controlserver"
 	runner_pkg "github.com/rszyma/kanata-tray/runner"
 	"github.com/rszyma/kanata-tray/status_icons"
 	"github.com/rszyma/kanata-tray/stripansi"
