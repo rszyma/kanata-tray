@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"syscall"
+	"time"
 
 	"github.com/getlantern/systray"
 	"github.com/kirsle/configdir"
@@ -20,7 +21,6 @@ import (
 	"github.com/rszyma/kanata-tray/config"
 	defaultconfig "github.com/rszyma/kanata-tray/config/default_config"
 	"github.com/rszyma/kanata-tray/controlserver"
-	runner_pkg "github.com/rszyma/kanata-tray/runner"
 	"github.com/rszyma/kanata-tray/status_icons"
 	"github.com/rszyma/kanata-tray/stripansi"
 )
@@ -205,8 +205,6 @@ func mainImpl() error {
 		return fmt.Errorf("LoadCustomStatusIcons: %v", err)
 	}
 
-	runner := runner_pkg.NewRunner()
-
 	settings := app_pkg.Settings{
 		LayerIcons:   layerIcons,
 		LogFilepath:  logFilepath,
@@ -220,14 +218,16 @@ func mainImpl() error {
 
 	onReady := func() {
 		app.InitSystray()
-		go app.StartProcessingLoop(runner)
+		go app.StartProcessingLoop()
 		if cfg.General.ControlServerEnable {
 			go func() {
 				err = controlserver.RunControlServer(app, cfg.General.ControlServerPort)
 				log.Errorf("app.RunControlServer failed: %v", err)
 			}()
 		}
-		app.Autorun()
+		if err := app.StartAllDefaultPresets(); err != nil {
+			log.Errorf("autorun: %v", err)
+		}
 	}
 
 	sigCh := make(chan os.Signal, 10)
@@ -236,7 +236,7 @@ func mainImpl() error {
 	go func() {
 		sig := <-sigCh
 		log.Warnf("Received exit signal (%s)", sig)
-		app.Cleanup()
+		app.Shutdown(6 * time.Second)
 		os.Exit(1)
 	}()
 
