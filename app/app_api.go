@@ -4,36 +4,36 @@ import (
 	"fmt"
 )
 
-func (a *Supervisor) StopPreset(presetName string) error {
-	return a.doPreset(presetName, a.stop)
+func (s *Supervisor) StopPreset(presetName string) error {
+	return s.doPreset(presetName, s.stop)
 }
 
-func (a *Supervisor) StopAllPresets() error {
-	a.do(func() {
-		for i := range a.presets {
-			a.stop(i)
+func (s *Supervisor) StopAllPresets() error {
+	s.do(func() {
+		for i := range s.presets {
+			s.stop(i)
 		}
 	})
 	return nil
 }
 
-func (a *Supervisor) StartPreset(presetName string) error {
-	return a.doPreset(presetName, a.start)
+func (s *Supervisor) StartPreset(presetName string) error {
+	return s.doPreset(presetName, s.start)
 }
 
-func (a *Supervisor) StartAllDefaultPresets() error {
-	a.do(a.autorun)
+func (s *Supervisor) StartAllDefaultPresets() error {
+	s.do(s.autorun)
 	return nil
 }
 
-func (a *Supervisor) TogglePreset(presetName string) (msg string, err error) {
-	err = a.doPreset(presetName, func(i int) {
-		switch a.statuses[i] {
+func (s *Supervisor) TogglePreset(presetName string) (msg string, err error) {
+	err = s.doPreset(presetName, func(i int) {
+		switch s.statuses[i] {
 		case StatusRunning, StatusStarting:
-			a.stop(i)
+			s.stop(i)
 			msg = "stopped"
 		case StatusIdle, StatusCrashed:
-			a.start(i)
+			s.start(i)
 			msg = "started"
 		}
 	})
@@ -42,13 +42,13 @@ func (a *Supervisor) TogglePreset(presetName string) (msg string, err error) {
 
 // If any default preset is running, stop them.
 // If 0 default presets are running, start all default presets.
-func (a *Supervisor) ToggleAllDefaultPresets() (msg string, err error) {
-	a.do(func() {
+func (s *Supervisor) ToggleAllDefaultPresets() (msg string, err error) {
+	s.do(func() {
 		stoppedPresetsCount := 0
-		for i, preset := range a.presets {
-			status := a.statuses[i]
+		for i, preset := range s.presets {
+			status := s.statuses[i]
 			if preset.Config.Autorun && (status == StatusRunning || status == StatusStarting) {
-				a.stop(i)
+				s.stop(i)
 				stoppedPresetsCount += 1
 			}
 		}
@@ -56,32 +56,32 @@ func (a *Supervisor) ToggleAllDefaultPresets() (msg string, err error) {
 			msg = fmt.Sprintf("stopped %d presets", stoppedPresetsCount)
 			return
 		}
-		a.autorun()
+		s.autorun()
 		msg = "started all default presets"
 	})
 	return msg, nil
 }
 
 // Events after the snapshot arrive on the channel. The channel is closed after unsubscribe.
-func (a *Supervisor) Subscribe() (snapshot []PresetInfo, events <-chan Event, unsubscribe func()) {
+func (s *Supervisor) Subscribe() (snapshot []PresetInfo, events <-chan Event, unsubscribe func()) {
 	ch := make(chan Event, subscriberBuffer)
-	a.do(func() {
-		snapshot = make([]PresetInfo, len(a.presets))
-		for i, p := range a.presets {
+	s.do(func() {
+		snapshot = make([]PresetInfo, len(s.presets))
+		for i, p := range s.presets {
 			snapshot[i] = PresetInfo{
 				Name:    p.Name,
-				Status:  a.statuses[i],
+				Status:  s.statuses[i],
 				Autorun: p.Config.Autorun,
-				Layer:   a.activeLayers[i],
+				Layer:   s.activeLayers[i],
 			}
 		}
-		a.subscribers[ch] = struct{}{}
+		s.subscribers[ch] = struct{}{}
 	})
 	unsubscribe = func() {
-		a.do(func() {
-			if _, ok := a.subscribers[ch]; ok {
+		s.do(func() {
+			if _, ok := s.subscribers[ch]; ok {
 				close(ch)
-				delete(a.subscribers, ch)
+				delete(s.subscribers, ch)
 			}
 		})
 	}
@@ -89,10 +89,10 @@ func (a *Supervisor) Subscribe() (snapshot []PresetInfo, events <-chan Event, un
 }
 
 // Path of the log of the last kanata run of a preset.
-func (a *Supervisor) KanataLogFile(presetName string) (string, error) {
+func (s *Supervisor) KanataLogFile(presetName string) (string, error) {
 	var path string
-	err := a.doPreset(presetName, func(i int) {
-		if f := a.presetLogFiles[i]; f != nil {
+	err := s.doPreset(presetName, func(i int) {
+		if f := s.presetLogFiles[i]; f != nil {
 			path = f.Name()
 		}
 	})
@@ -105,11 +105,11 @@ func (a *Supervisor) KanataLogFile(presetName string) (string, error) {
 	return path, nil
 }
 
-func (a *Supervisor) doPreset(presetName string, fn func(i int)) error {
+func (s *Supervisor) doPreset(presetName string, fn func(i int)) error {
 	var err error
-	a.do(func() {
+	s.do(func() {
 		var i int
-		i, err = a.indexFromPresetName(presetName)
+		i, err = s.indexFromPresetName(presetName)
 		if err == nil {
 			fn(i)
 		}
