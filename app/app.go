@@ -36,11 +36,15 @@ type SystrayApp struct {
 
 	presets                  []Preset
 	statuses                 []KanataStatus
+	activeLayers             []string             // top of kanata's layer stack; "" if not running
 	presetCancelFuncs        []context.CancelFunc // cancel functions can be nil
 	presetAutorestartLimiter []RestartLimiter
 	presetLogFiles           []*os.File
 
 	currentIcon status_icons.Icon
+	// Index of the preset with the most recent layer change; -1 if none.
+	// Its layer icon is shown when several presets are running.
+	lastLayerPreset int
 
 	cmdCh            chan func()
 	togglePresetCh   chan int // the value sent in channel is an index of preset
@@ -67,6 +71,7 @@ func NewSystrayApp(opts Opts, settings Settings) *SystrayApp {
 		settings:             settings,
 		presets:              opts.Presets,
 		scheduledPresetIndex: -1,
+		lastLayerPreset:      -1,
 		concurrentPresets:    opts.AllowConcurrentPresets,
 		runner:               runner_pkg.NewRunner(),
 		cmdCh:                make(chan func()),
@@ -88,6 +93,7 @@ func (a *SystrayApp) InitSystray() *SystrayApp {
 		statusItem := menuItem.AddSubMenuItem(statusText(StatusIdle), "kanata status for this preset")
 		a.mPresetStatuses = append(a.mPresetStatuses, statusItem)
 		a.statuses = append(a.statuses, StatusIdle)
+		a.activeLayers = append(a.activeLayers, "")
 
 		a.presetCancelFuncs = append(a.presetCancelFuncs, nil)
 
@@ -191,11 +197,11 @@ func (a *SystrayApp) StartProcessingLoop() {
 			log.Debugf("Received an event from kanata (preset=%s): %v, ", event.PresetName, pp.Sprint(event.Item))
 
 			if event.Item.LayerChange != nil {
-				icon := status_icons.Default
-				if layerIcon := a.settings.LayerIcons.IconForLayerName(event.PresetName, event.Item.LayerChange.NewLayer); layerIcon != nil {
-					icon = *layerIcon
+				if i, err := a.indexFromPresetName(event.PresetName); err == nil {
+					a.activeLayers[i] = event.Item.LayerChange.NewLayer
+					a.lastLayerPreset = i
+					a.refreshIcon()
 				}
-				a.setIcon(icon)
 			}
 			if event.Item.LayerNames != nil {
 				mappedLayers := a.settings.LayerIcons.MappedLayers(event.PresetName)
@@ -265,7 +271,6 @@ func (a *SystrayApp) handlePresetExit(presetName string, runnerPipelineErr error
 		}
 		log.Errorf("Kanata runner terminated with an error: %v%s", runnerPipelineErr, kanataLogInfoSuffix)
 		a.setStatus(i, StatusCrashed)
-		a.setIcon(status_icons.Crash)
 
 		// exclude PostStopHookFailed from autorestart-on-crash, to not fall into a restart loop.
 		if a.presets[i].Config.AutorestartOnCrash && !errors.Is(runnerPipelineErr, runner_pkg.PostStopHookFailed) {
@@ -281,11 +286,6 @@ func (a *SystrayApp) handlePresetExit(presetName string, runnerPipelineErr error
 	} else {
 		log.Infof("Previous kanata process terminated successfully")
 		a.setStatus(i, StatusIdle)
-		if a.isAnyPresetRunning() {
-			a.setIcon(status_icons.Default)
-		} else {
-			a.setIcon(status_icons.Pause)
-		}
 	}
 	if a.scheduledPresetIndex != -1 {
 		scheduled := a.scheduledPresetIndex
@@ -379,6 +379,35 @@ func (a *SystrayApp) setStatus(presetIndex int, status KanataStatus) {
 	a.statuses[presetIndex] = status
 	a.mPresetStatuses[presetIndex].SetTitle(statusText(status))
 	a.mPresets[presetIndex].SetTitle(presetTitle(a.presets[presetIndex].Name, status))
+	if status != StatusRunning {
+		a.activeLayers[presetIndex] = ""
+	}
+	if status == StatusCrashed {
+		a.setIcon(status_icons.Crash)
+		return
+	}
+	a.refreshIcon()
+}
+
+func (a *SystrayApp) refreshIcon() {
+	running := a.lastLayerPreset
+	if running == -1 || a.statuses[running] != StatusRunning {
+		running = slices.Index(a.statuses, StatusRunning)
+	}
+	if running != -1 {
+		a.setIcon(a.layerIcon(a.presets[running].Name, a.activeLayers[running]))
+	} else {
+		a.setIcon(status_icons.Pause)
+	}
+}
+
+func (a *SystrayApp) layerIcon(presetName, layerName string) status_icons.Icon {
+	if layerName != "" {
+		if icon := a.settings.LayerIcons.IconForLayerName(presetName, layerName); icon != nil {
+			return *icon
+		}
+	}
+	return status_icons.Default
 }
 
 func statusText(status KanataStatus) string {
