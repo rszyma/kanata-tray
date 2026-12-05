@@ -240,7 +240,13 @@ func mainImpl() error {
 		os.Exit(1)
 	}()
 
-	systray.Run(onReady, nil)
+	onExit := func() {
+		app.Shutdown(6 * time.Second)
+	}
+
+	// On macOS, systray.Run never returns: quitting terminates the process.
+	// Put all cleanup in onExit, not after this call.
+	systray.Run(onReady, onExit)
 
 	return nil
 }

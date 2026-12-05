@@ -243,10 +243,7 @@ func (a *SystrayApp) StartProcessingLoop() {
 			open.Start(a.settings.LogFilepath)
 		case <-a.mQuit.ClickedCh:
 			log.Info("Clicked \"Exit tray button\", exiting.")
-			go func() {
-				a.Shutdown(6 * time.Second)
-				os.Exit(1)
-			}()
+			systray.Quit()
 		}
 	}
 }
