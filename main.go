@@ -214,10 +214,15 @@ func mainImpl() error {
 	}
 	go sup.Run()
 	if cfg.General.ControlServerEnable {
-		go func() {
-			err := controlserver.RunControlServer(sup, cfg.General.ControlServerPort, controlserver.Opts{ServeKanataLogs: cfg.General.ServeKanataLogs})
-			log.Errorf("RunControlServer failed: %v", err)
-		}()
+		ln, err := controlserver.ListenTCP(cfg.General.ControlServerPort)
+		if err != nil {
+			log.Errorf("control server: %v", err)
+		} else {
+			go func() {
+				err := controlserver.Serve(sup, ln, controlserver.Opts{ServeKanataLogs: cfg.General.ServeKanataLogs})
+				log.Errorf("control server at %s failed: %v", ln.Addr(), err)
+			}()
+		}
 	}
 
 	app := app_pkg.NewSystrayApp(sup, settings)
