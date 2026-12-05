@@ -9,6 +9,7 @@ import (
 	"github.com/skratchdot/open-golang/open"
 
 	"github.com/rszyma/kanata-tray/status_icons"
+	"github.com/rszyma/kanata-tray/supervisor"
 )
 
 type Settings struct {
@@ -18,11 +19,11 @@ type Settings struct {
 }
 
 type SystrayApp struct {
-	sup      *Supervisor
+	sup      *supervisor.Supervisor
 	settings Settings
 
 	presetNames  []string
-	statuses     []KanataStatus
+	statuses     []supervisor.KanataStatus
 	activeLayers []string // top of kanata's layer stack; "" if not running
 	currentIcon  status_icons.Icon
 	// Index of the preset with the most recent layer change; -1 if none.
@@ -40,7 +41,7 @@ type SystrayApp struct {
 	mQuit     *systray.MenuItem
 }
 
-func NewSystrayApp(sup *Supervisor, settings Settings) *SystrayApp {
+func NewSystrayApp(sup *supervisor.Supervisor, settings Settings) *SystrayApp {
 	return &SystrayApp{
 		sup:             sup,
 		settings:        settings,
@@ -57,13 +58,13 @@ func (a *SystrayApp) Start() {
 	systray.SetTooltip("kanata-tray")
 
 	for _, p := range snapshot {
-		menuItem := systray.AddMenuItem(presetTitle(p.Name, StatusIdle), "Switch to preset: "+p.Name)
+		menuItem := systray.AddMenuItem(presetTitle(p.Name, supervisor.StatusIdle), "Switch to preset: "+p.Name)
 		a.mPresets = append(a.mPresets, menuItem)
 
-		statusItem := menuItem.AddSubMenuItem(statusText(StatusIdle), "kanata status for this preset")
+		statusItem := menuItem.AddSubMenuItem(statusText(supervisor.StatusIdle), "kanata status for this preset")
 		a.mPresetStatuses = append(a.mPresetStatuses, statusItem)
 		a.presetNames = append(a.presetNames, p.Name)
-		a.statuses = append(a.statuses, StatusIdle)
+		a.statuses = append(a.statuses, supervisor.StatusIdle)
 		a.activeLayers = append(a.activeLayers, "")
 
 		openLogsItem := menuItem.AddSubMenuItem("Open kanata logs", "Open kanata log file")
@@ -80,7 +81,7 @@ func (a *SystrayApp) Start() {
 	go a.followEvents(snapshot, events, unsubscribe)
 }
 
-func (a *SystrayApp) followEvents(snapshot []PresetInfo, events <-chan Event, unsubscribe func()) {
+func (a *SystrayApp) followEvents(snapshot []supervisor.PresetInfo, events <-chan supervisor.Event, unsubscribe func()) {
 	for {
 		a.applySnapshot(snapshot)
 		for ev := range events {
@@ -92,7 +93,7 @@ func (a *SystrayApp) followEvents(snapshot []PresetInfo, events <-chan Event, un
 	}
 }
 
-func (a *SystrayApp) applySnapshot(snapshot []PresetInfo) {
+func (a *SystrayApp) applySnapshot(snapshot []supervisor.PresetInfo) {
 	for _, p := range snapshot {
 		a.setStatus(p.Name, p.Status)
 		if p.Layer != "" {
@@ -101,7 +102,7 @@ func (a *SystrayApp) applySnapshot(snapshot []PresetInfo) {
 	}
 }
 
-func (a *SystrayApp) handleEvent(ev Event) {
+func (a *SystrayApp) handleEvent(ev supervisor.Event) {
 	switch {
 	case ev.StatusChange != nil:
 		a.setStatus(ev.StatusChange.Preset, ev.StatusChange.Status)
@@ -150,7 +151,7 @@ func (a *SystrayApp) handleClicks() {
 	}
 }
 
-func (a *SystrayApp) setStatus(presetName string, status KanataStatus) {
+func (a *SystrayApp) setStatus(presetName string, status supervisor.KanataStatus) {
 	presetIndex := slices.Index(a.presetNames, presetName)
 	if presetIndex < 0 {
 		log.Warnf("status update for unknown preset '%s'", presetName)
@@ -159,10 +160,10 @@ func (a *SystrayApp) setStatus(presetName string, status KanataStatus) {
 	a.statuses[presetIndex] = status
 	a.mPresetStatuses[presetIndex].SetTitle(statusText(status))
 	a.mPresets[presetIndex].SetTitle(presetTitle(presetName, status))
-	if status != StatusRunning {
+	if status != supervisor.StatusRunning {
 		a.activeLayers[presetIndex] = ""
 	}
-	if status == StatusCrashed {
+	if status == supervisor.StatusCrashed {
 		a.setIcon(status_icons.Crash)
 		return
 	}
@@ -182,8 +183,8 @@ func (a *SystrayApp) setLayer(presetName, layerName string) {
 
 func (a *SystrayApp) refreshIcon() {
 	running := a.lastLayerPreset
-	if running == -1 || a.statuses[running] != StatusRunning {
-		running = slices.Index(a.statuses, StatusRunning)
+	if running == -1 || a.statuses[running] != supervisor.StatusRunning {
+		running = slices.Index(a.statuses, supervisor.StatusRunning)
 	}
 	if running != -1 {
 		a.setIcon(a.layerIcon(a.presetNames[running], a.activeLayers[running]))
@@ -201,25 +202,25 @@ func (a *SystrayApp) layerIcon(presetName, layerName string) status_icons.Icon {
 	return status_icons.Default
 }
 
-func statusText(status KanataStatus) string {
+func statusText(status supervisor.KanataStatus) string {
 	switch status {
-	case StatusStarting:
+	case supervisor.StatusStarting:
 		return "Kanata Status: Starting..."
-	case StatusRunning:
+	case supervisor.StatusRunning:
 		return "Kanata Status: Running (click to stop)"
-	case StatusCrashed:
+	case supervisor.StatusCrashed:
 		return "Kanata Status: Crashed (click to restart)"
-	case StatusIdle:
+	case supervisor.StatusIdle:
 		return "Kanata Status: Not Running (click to run)"
 	}
 	return "Kanata Status: Unknown"
 }
 
-func presetTitle(presetName string, status KanataStatus) string {
+func presetTitle(presetName string, status supervisor.KanataStatus) string {
 	switch status {
-	case StatusRunning:
+	case supervisor.StatusRunning:
 		return "> Preset: " + presetName
-	case StatusCrashed:
+	case supervisor.StatusCrashed:
 		return "[ERR] Preset: " + presetName
 	}
 	return "Preset: " + presetName

@@ -8,16 +8,16 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/labstack/gommon/log"
 
-	"github.com/rszyma/kanata-tray/app"
+	"github.com/rszyma/kanata-tray/supervisor"
 )
 
 // All possible status codes: 200, 400, 500
 
 type handlers struct {
-	sup *app.Supervisor
+	sup *supervisor.Supervisor
 }
 
-func RunControlServer(s *app.Supervisor, port int) error {
+func RunControlServer(s *supervisor.Supervisor, port int) error {
 	h := handlers{sup: s}
 
 	mux := chi.NewRouter()

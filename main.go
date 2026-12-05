@@ -23,6 +23,7 @@ import (
 	"github.com/rszyma/kanata-tray/controlserver"
 	"github.com/rszyma/kanata-tray/status_icons"
 	"github.com/rszyma/kanata-tray/stripansi"
+	"github.com/rszyma/kanata-tray/supervisor"
 )
 
 var (
@@ -207,19 +208,19 @@ func mainImpl() error {
 		ConfigFolder: configFolder,
 	}
 
-	supervisor, err := app_pkg.NewSupervisorFromConfig(*cfg)
+	sup, err := supervisor.NewSupervisorFromConfig(*cfg)
 	if err != nil {
 		return err
 	}
-	go supervisor.Run()
+	go sup.Run()
 	if cfg.General.ControlServerEnable {
 		go func() {
-			err := controlserver.RunControlServer(supervisor, cfg.General.ControlServerPort)
+			err := controlserver.RunControlServer(sup, cfg.General.ControlServerPort)
 			log.Errorf("RunControlServer failed: %v", err)
 		}()
 	}
 
-	app := app_pkg.NewSystrayApp(supervisor, settings)
+	app := app_pkg.NewSystrayApp(sup, settings)
 
 	onReady := func() {
 		app.Start()
@@ -228,7 +229,7 @@ func mainImpl() error {
 		// it would unrecoverably crash from C (gtk_init) and leave orphaned kanata instances running.
 		// It's most likely not what we want, because e.g. if managed by systemd (or similar), it could
 		// keep spamming kanata processes if it has configured retry-on-fail.
-		if err := supervisor.StartAllDefaultPresets(); err != nil {
+		if err := sup.StartAllDefaultPresets(); err != nil {
 			log.Errorf("autorun: %v", err)
 		}
 	}
@@ -239,12 +240,12 @@ func mainImpl() error {
 	go func() {
 		sig := <-sigCh
 		log.Warnf("Received exit signal (%s)", sig)
-		supervisor.Shutdown(6 * time.Second)
+		sup.Shutdown(6 * time.Second)
 		os.Exit(1)
 	}()
 
 	onExit := func() {
-		supervisor.Shutdown(6 * time.Second)
+		sup.Shutdown(6 * time.Second)
 	}
 
 	// On macOS, systray.Run never returns: quitting terminates the process.
