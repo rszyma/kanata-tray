@@ -7,17 +7,18 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/labstack/gommon/log"
-	applib "github.com/rszyma/kanata-tray/app"
+
+	"github.com/rszyma/kanata-tray/app"
 )
 
 // All possible status codes: 200, 400, 500
 
 type handlers struct {
-	app *applib.SystrayApp
+	sup *app.Supervisor
 }
 
-func RunControlServer(app *applib.SystrayApp, port int) error {
-	h := handlers{app: app}
+func RunControlServer(s *app.Supervisor, port int) error {
+	h := handlers{sup: s}
 
 	mux := chi.NewRouter()
 

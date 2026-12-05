@@ -11,51 +11,51 @@ func (h handlers) notFound(w http.ResponseWriter, r *http.Request) (*struct{}, s
 
 func (h handlers) stopSpecific(w http.ResponseWriter, r *http.Request) (*struct{}, string, error) {
 	presetName := presetParam(r)
-	err := h.app.StopPreset(presetName)
+	err := h.sup.StopPreset(presetName)
 	if err != nil {
-		return nil, "", fmt.Errorf("app.StopPreset: %v", err)
+		return nil, "", fmt.Errorf("StopPreset: %v", err)
 	}
 	return nil, "", nil
 }
 
 func (h handlers) stopAll(w http.ResponseWriter, r *http.Request) (*struct{}, string, error) {
-	err := h.app.StopAllPresets()
+	err := h.sup.StopAllPresets()
 	if err != nil {
-		return nil, "", fmt.Errorf("app.StopAllPresets: %v", err)
+		return nil, "", fmt.Errorf("StopAllPresets: %v", err)
 	}
 	return nil, "", nil
 }
 
 func (h handlers) startSpecific(w http.ResponseWriter, r *http.Request) (*struct{}, string, error) {
 	presetName := presetParam(r)
-	err := h.app.StartPreset(presetName)
+	err := h.sup.StartPreset(presetName)
 	if err != nil {
-		return nil, "", fmt.Errorf("app.StartPreset: %v", err)
+		return nil, "", fmt.Errorf("StartPreset: %v", err)
 	}
 	return nil, "", nil
 }
 
 func (h handlers) startAllDefault(w http.ResponseWriter, r *http.Request) (*struct{}, string, error) {
-	err := h.app.StartAllDefaultPresets()
+	err := h.sup.StartAllDefaultPresets()
 	if err != nil {
-		return nil, "", fmt.Errorf("app.StartAllDefaultPresets: %v", err)
+		return nil, "", fmt.Errorf("StartAllDefaultPresets: %v", err)
 	}
 	return nil, "", nil
 }
 
 func (h handlers) toggleSpecific(w http.ResponseWriter, r *http.Request) (*struct{}, string, error) {
 	presetName := presetParam(r)
-	msg, err := h.app.TogglePreset(presetName)
+	msg, err := h.sup.TogglePreset(presetName)
 	if err != nil {
-		return nil, "", fmt.Errorf("app.TogglePreset: %v", err)
+		return nil, "", fmt.Errorf("TogglePreset: %v", err)
 	}
 	return nil, msg, nil
 }
 
 func (h handlers) toggleAllDefault(w http.ResponseWriter, r *http.Request) (*struct{}, string, error) {
-	msg, err := h.app.ToggleAllDefaultPresets()
+	msg, err := h.sup.ToggleAllDefaultPresets()
 	if err != nil {
-		return nil, "", fmt.Errorf("app.ToggleAllDefaultPresets: %v", err)
+		return nil, "", fmt.Errorf("ToggleAllDefaultPresets: %v", err)
 	}
 	return nil, msg, nil
 }

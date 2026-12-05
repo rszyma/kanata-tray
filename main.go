@@ -190,10 +190,6 @@ func mainImpl() error {
 	if err != nil {
 		return fmt.Errorf("while parsing config file %s: %v", cfgPath, err)
 	}
-	presets, err := app_pkg.PresetsFromConfig(*cfg)
-	if err != nil {
-		return fmt.Errorf("failed to load presets from config: %v", err)
-	}
 	layerIcons := app_pkg.ResolveIcons(configFolder, cfg)
 
 	err = status_icons.CreateDefaultStatusIconsDirIfNotExists(configFolder)
@@ -211,21 +207,28 @@ func mainImpl() error {
 		ConfigFolder: configFolder,
 	}
 
-	app := app_pkg.NewSystrayApp(app_pkg.Opts{
-		Presets:                presets,
-		AllowConcurrentPresets: cfg.General.AllowConcurrentPresets,
-	}, settings)
+	supervisor, err := app_pkg.NewSupervisorFromConfig(*cfg)
+	if err != nil {
+		return err
+	}
+	go supervisor.Run()
+	if cfg.General.ControlServerEnable {
+		go func() {
+			err := controlserver.RunControlServer(supervisor, cfg.General.ControlServerPort)
+			log.Errorf("RunControlServer failed: %v", err)
+		}()
+	}
+
+	app := app_pkg.NewSystrayApp(supervisor, settings)
 
 	onReady := func() {
-		app.InitSystray()
-		go app.StartProcessingLoop()
-		if cfg.General.ControlServerEnable {
-			go func() {
-				err = controlserver.RunControlServer(app, cfg.General.ControlServerPort)
-				log.Errorf("app.RunControlServer failed: %v", err)
-			}()
-		}
-		if err := app.StartAllDefaultPresets(); err != nil {
+		app.Start()
+		// In theory autorun could run before app.Start, because supervisor can run fully headless,
+		// but worst case is worse: if attempted to run kanata-tray without display (e.g. login tty),
+		// it would unrecoverably crash from C (gtk_init) and leave orphaned kanata instances running.
+		// It's most likely not what we want, because e.g. if managed by systemd (or similar), it could
+		// keep spamming kanata processes if it has configured retry-on-fail.
+		if err := supervisor.StartAllDefaultPresets(); err != nil {
 			log.Errorf("autorun: %v", err)
 		}
 	}
@@ -236,12 +239,12 @@ func mainImpl() error {
 	go func() {
 		sig := <-sigCh
 		log.Warnf("Received exit signal (%s)", sig)
-		app.Shutdown(6 * time.Second)
+		supervisor.Shutdown(6 * time.Second)
 		os.Exit(1)
 	}()
 
 	onExit := func() {
-		app.Shutdown(6 * time.Second)
+		supervisor.Shutdown(6 * time.Second)
 	}
 
 	// On macOS, systray.Run never returns: quitting terminates the process.

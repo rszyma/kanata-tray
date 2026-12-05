@@ -4,11 +4,11 @@ import (
 	"fmt"
 )
 
-func (a *SystrayApp) StopPreset(presetName string) error {
+func (a *Supervisor) StopPreset(presetName string) error {
 	return a.doPreset(presetName, a.stop)
 }
 
-func (a *SystrayApp) StopAllPresets() error {
+func (a *Supervisor) StopAllPresets() error {
 	a.do(func() {
 		for i := range a.presets {
 			a.stop(i)
@@ -17,16 +17,16 @@ func (a *SystrayApp) StopAllPresets() error {
 	return nil
 }
 
-func (a *SystrayApp) StartPreset(presetName string) error {
+func (a *Supervisor) StartPreset(presetName string) error {
 	return a.doPreset(presetName, a.start)
 }
 
-func (a *SystrayApp) StartAllDefaultPresets() error {
+func (a *Supervisor) StartAllDefaultPresets() error {
 	a.do(a.autorun)
 	return nil
 }
 
-func (a *SystrayApp) TogglePreset(presetName string) (msg string, err error) {
+func (a *Supervisor) TogglePreset(presetName string) (msg string, err error) {
 	err = a.doPreset(presetName, func(i int) {
 		switch a.statuses[i] {
 		case StatusRunning, StatusStarting:
@@ -42,7 +42,7 @@ func (a *SystrayApp) TogglePreset(presetName string) (msg string, err error) {
 
 // If any default preset is running, stop them.
 // If 0 default presets are running, start all default presets.
-func (a *SystrayApp) ToggleAllDefaultPresets() (msg string, err error) {
+func (a *Supervisor) ToggleAllDefaultPresets() (msg string, err error) {
 	a.do(func() {
 		stoppedPresetsCount := 0
 		for i, preset := range a.presets {
@@ -62,7 +62,50 @@ func (a *SystrayApp) ToggleAllDefaultPresets() (msg string, err error) {
 	return msg, nil
 }
 
-func (a *SystrayApp) doPreset(presetName string, fn func(i int)) error {
+// Events after the snapshot arrive on the channel. The channel is closed after unsubscribe.
+func (a *Supervisor) Subscribe() (snapshot []PresetInfo, events <-chan Event, unsubscribe func()) {
+	ch := make(chan Event, subscriberBuffer)
+	a.do(func() {
+		snapshot = make([]PresetInfo, len(a.presets))
+		for i, p := range a.presets {
+			snapshot[i] = PresetInfo{
+				Name:    p.Name,
+				Status:  a.statuses[i],
+				Autorun: p.Config.Autorun,
+				Layer:   a.activeLayers[i],
+			}
+		}
+		a.subscribers[ch] = struct{}{}
+	})
+	unsubscribe = func() {
+		a.do(func() {
+			if _, ok := a.subscribers[ch]; ok {
+				close(ch)
+				delete(a.subscribers, ch)
+			}
+		})
+	}
+	return snapshot, ch, unsubscribe
+}
+
+// Path of the log of the last kanata run of a preset.
+func (a *Supervisor) KanataLogFile(presetName string) (string, error) {
+	var path string
+	err := a.doPreset(presetName, func(i int) {
+		if f := a.presetLogFiles[i]; f != nil {
+			path = f.Name()
+		}
+	})
+	if err != nil {
+		return "", err
+	}
+	if path == "" {
+		return "", fmt.Errorf("preset '%s' hasn't run yet", presetName)
+	}
+	return path, nil
+}
+
+func (a *Supervisor) doPreset(presetName string, fn func(i int)) error {
 	var err error
 	a.do(func() {
 		var i int
