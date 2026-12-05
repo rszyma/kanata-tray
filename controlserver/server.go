@@ -13,11 +13,15 @@ import (
 
 // All possible status codes: 200, 400, 500
 
+type Opts struct {
+	ServeKanataLogs bool
+}
+
 type handlers struct {
 	sup *supervisor.Supervisor
 }
 
-func RunControlServer(s *supervisor.Supervisor, port int) error {
+func RunControlServer(s *supervisor.Supervisor, port int, opts Opts) error {
 	h := handlers{sup: s}
 
 	mux := chi.NewRouter()
@@ -40,6 +44,11 @@ func RunControlServer(s *supervisor.Supervisor, port int) error {
 	mux.HandleFunc("/toggle_all_default", WrapGenericResp(h.toggleAllDefault))
 
 	mux.Get("/events", h.events)
+	if opts.ServeKanataLogs {
+		mux.Get("/kanata_log/{preset_name}", h.kanataLog)
+	} else {
+		mux.Get("/kanata_log/{preset_name}", WrapGenericResp(h.kanataLogDisabled))
+	}
 
 	log.Infof("Control server running at %s", srv.Addr)
 

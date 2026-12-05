@@ -2,8 +2,10 @@ package controlserver
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/labstack/gommon/log"
@@ -107,4 +109,24 @@ func (h handlers) events(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+func (h handlers) kanataLog(w http.ResponseWriter, r *http.Request) {
+	path, err := h.sup.KanataLogFile(presetParam(r))
+	var content []byte
+	if err == nil {
+		content, err = os.ReadFile(path)
+	}
+	if err != nil {
+		WrapGenericResp(func(http.ResponseWriter, *http.Request) (*struct{}, string, error) {
+			return nil, "", err
+		})(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Write(content)
+}
+
+func (h handlers) kanataLogDisabled(w http.ResponseWriter, r *http.Request) (*struct{}, string, error) {
+	return nil, "", errors.New("serving kanata logs is disabled; set `serve_kanata_logs = true` in [general]")
 }

@@ -215,7 +215,7 @@ func mainImpl() error {
 	go sup.Run()
 	if cfg.General.ControlServerEnable {
 		go func() {
-			err := controlserver.RunControlServer(sup, cfg.General.ControlServerPort)
+			err := controlserver.RunControlServer(sup, cfg.General.ControlServerPort, controlserver.Opts{ServeKanataLogs: cfg.General.ServeKanataLogs})
 			log.Errorf("RunControlServer failed: %v", err)
 		}()
 	}

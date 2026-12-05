@@ -46,6 +46,7 @@ type GeneralConfigOptions struct {
 	AllowConcurrentPresets bool
 	ControlServerEnable    bool
 	ControlServerPort      int
+	ServeKanataLogs        bool
 }
 
 // Parsed hooks that contain list of args.
@@ -188,6 +189,7 @@ type generalConfigOptions struct {
 	AllowConcurrentPresets *bool `toml:"allow_concurrent_presets"`
 	ControlServerEnable    *bool `toml:"control_server_enable"`
 	ControlServerPort      *int  `toml:"control_server_port"`
+	ServeKanataLogs        *bool `toml:"serve_kanata_logs"`
 }
 
 func (g *generalConfigOptions) IntoExported() GeneralConfigOptions {
@@ -203,6 +205,9 @@ func (g *generalConfigOptions) IntoExported() GeneralConfigOptions {
 	}
 	if g.ControlServerPort != nil {
 		G.ControlServerPort = *g.ControlServerPort
+	}
+	if g.ServeKanataLogs != nil {
+		G.ServeKanataLogs = *g.ServeKanataLogs
 	}
 	return G
 }
