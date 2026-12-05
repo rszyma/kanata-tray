@@ -1,9 +1,25 @@
 package controlserver
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
+
+	"github.com/labstack/gommon/log"
+
+	"github.com/rszyma/kanata-tray/supervisor"
 )
+
+// One line of `/events`. The first line holds only Snapshot, the following ones only an event.
+type StreamItem struct {
+	Snapshot *Snapshot `json:"snapshot,omitempty"`
+	supervisor.Event
+}
+
+type Snapshot struct {
+	Presets []supervisor.PresetInfo `json:"presets"`
+}
 
 func (h handlers) notFound(w http.ResponseWriter, r *http.Request) (*struct{}, string, error) {
 	return nil, "", fmt.Errorf("unrecognized command / invalid request path")
@@ -58,4 +74,37 @@ func (h handlers) toggleAllDefault(w http.ResponseWriter, r *http.Request) (*str
 		return nil, "", fmt.Errorf("ToggleAllDefaultPresets: %v", err)
 	}
 	return nil, msg, nil
+}
+
+// Streams a snapshot and then the events as newline-delimited JSON, until the client disconnects
+// or the supervisor drops the subscription.
+func (h handlers) events(w http.ResponseWriter, r *http.Request) {
+	rc := http.NewResponseController(w)
+	if err := rc.SetWriteDeadline(time.Time{}); err != nil {
+		log.Warnf("events: can't disable the write deadline: %v", err)
+	}
+	snapshot, events, unsubscribe := h.sup.Subscribe()
+	defer unsubscribe()
+
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	enc := json.NewEncoder(w)
+	write := func(item StreamItem) bool {
+		if err := enc.Encode(item); err != nil {
+			return false
+		}
+		return rc.Flush() == nil
+	}
+	if !write(StreamItem{Snapshot: &Snapshot{Presets: snapshot}}) {
+		return
+	}
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev, ok := <-events:
+			if !ok || !write(StreamItem{Event: ev}) {
+				return
+			}
+		}
+	}
 }
