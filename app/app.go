@@ -1,7 +1,11 @@
 package app
 
 import (
+	"os"
+	"os/exec"
+	"runtime"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/getlantern/systray"
@@ -86,8 +90,15 @@ func (a *SystrayApp) followEvents(snapshot []supervisor.PresetInfo, events <-cha
 			a.handleEvent(ev)
 		}
 		unsubscribe()
-		log.Warnf("lost the event stream, resubscribing")
+		log.Warnf("lost the connection to the daemon, reconnecting")
+		a.setDisconnected(true)
 		snapshot, events, unsubscribe = SubscribeRetrying(a.backend)
+		a.setDisconnected(false)
+		if !slices.Equal(names(snapshot), a.presetNames) {
+			log.Infof("presets changed, restarting the tray")
+			restartSelf()
+			return
+		}
 	}
 }
 
@@ -104,6 +115,22 @@ func SubscribeRetrying(backend Backend) ([]supervisor.PresetInfo, <-chan supervi
 			log.Debugf("subscribe failed: %v", err)
 		}
 		time.Sleep(2 * time.Second)
+	}
+}
+
+func (a *SystrayApp) setDisconnected(disconnected bool) {
+	for _, item := range a.mPresets {
+		if disconnected {
+			item.Disable()
+		} else {
+			item.Enable()
+		}
+	}
+	if disconnected {
+		systray.SetTooltip("kanata-tray (daemon unreachable)")
+		a.setIcon(status_icons.Pause)
+	} else {
+		systray.SetTooltip("kanata-tray")
 	}
 }
 
@@ -259,6 +286,45 @@ func (a *SystrayApp) setIcon(icon status_icons.Icon) {
 	} else {
 		systray.SetIcon(icon.Data)
 	}
+}
+
+func names(snapshot []supervisor.PresetInfo) []string {
+	var res []string
+	for _, p := range snapshot {
+		res = append(res, p.Name)
+	}
+	return res
+}
+
+// Set for a process started by restartSelf, so it appends to the log instead of truncating it.
+const RestartedEnv = "KANATA_TRAY_RESTARTED"
+
+// getlantern/systray can't remove menu items, only hide them, and new ones are appended after
+// "Exit tray". So a changed preset list restarts the process to build the menu from scratch.
+// Returns only when the tray is quitting.
+func restartSelf() {
+	exe, err := os.Executable()
+	if err != nil {
+		log.Errorf("os.Executable: %v", err)
+		systray.Quit()
+		return
+	}
+	env := append(os.Environ(), RestartedEnv+"=1")
+	// On macOS the exec'd tray reaches onReady, but its status item never shows up, so
+	// start a new process there instead.
+	if runtime.GOOS != "darwin" {
+		err = syscall.Exec(exe, os.Args, env)
+		// Always the case on Windows, which has no exec.
+		log.Debugf("exec failed (%v), starting a new process instead", err)
+	}
+	cmd := exec.Command(exe, os.Args[1:]...)
+	cmd.Env = env
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Start(); err != nil {
+		log.Errorf("restarting kanata-tray failed: %v", err)
+	}
+	// Not os.Exit: on Windows that leaves a stale icon until the mouse passes over it.
+	systray.Quit()
 }
 
 // Returns a channel that sends an index of item that was clicked.
