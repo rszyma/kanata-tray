@@ -73,7 +73,7 @@ func (a *SystrayApp) Start(snapshot []supervisor.PresetInfo, events <-chan super
 
 	a.mOptions = systray.AddMenuItem("Configure", "Reveals kanata-tray config file")
 	a.mShowLogs = systray.AddMenuItem("Open logs", "Reveals kanata-tray log file")
-	a.mQuit = systray.AddMenuItem("Exit tray", "Closes kanata (if running) and exits the tray")
+	a.mQuit = systray.AddMenuItem("Exit tray", "")
 
 	go a.handleClicks()
 	go a.followEvents(snapshot, events, unsubscribe)

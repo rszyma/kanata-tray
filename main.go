@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"syscall"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/rszyma/kanata-tray/config"
 	defaultconfig "github.com/rszyma/kanata-tray/config/default_config"
 	"github.com/rszyma/kanata-tray/controlserver"
+	"github.com/rszyma/kanata-tray/daemonclient"
 	"github.com/rszyma/kanata-tray/status_icons"
 	"github.com/rszyma/kanata-tray/stripansi"
 	"github.com/rszyma/kanata-tray/supervisor"
@@ -32,16 +34,73 @@ var (
 	buildDate    string = "not_set"
 )
 
+// Separate sets only group the flags in --help; all of them are parsed by pflag.CommandLine.
 var (
-	logLevel = pflag.Uint("log-level", uint(log.INFO), "Set log level for kanata-tray (1-debug, 2-info, 3-warn) (NOTE: doesn't affect kanata logging level).")
-	version  = pflag.Bool("version", false, "Print the version and exit.")
-	help     = pflag.Bool("help", false, "Print help and exit.")
+	modeFlags    = pflag.NewFlagSet("modes", pflag.ExitOnError)
+	uiFlags      = pflag.NewFlagSet("ui", pflag.ExitOnError)
+	generalFlags = pflag.NewFlagSet("general", pflag.ExitOnError)
 )
+
+var (
+	daemon = modeFlags.Bool("daemon", false, "Run presets and serve the control API, without a tray icon.")
+	ui     = modeFlags.Bool("ui", false, "Show the tray icon of a running --daemon, without running presets.")
+
+	connect = uiFlags.String("connect", "", "host:port of the daemon (default: from [general] in own config).")
+
+	logLevel = generalFlags.Uint("log-level", uint(log.INFO), "Set log level for kanata-tray (1-debug, 2-info, 3-warn) (NOTE: doesn't affect kanata logging level).")
+	version  = generalFlags.Bool("version", false, "Print the version and exit.")
+	help     = generalFlags.Bool("help", false, "Print help and exit.")
+)
+
+func init() {
+	pflag.CommandLine.AddFlagSet(modeFlags)
+	pflag.CommandLine.AddFlagSet(uiFlags)
+	pflag.CommandLine.AddFlagSet(generalFlags)
+	pflag.Usage = func() { printHelp(os.Stderr) }
+}
+
+func printHelp(w io.Writer) {
+	fmt.Fprintln(w, "kanata-tray: tray icon for kanata")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Modes (default: both in one process):")
+	printUsages(w, modeFlags)
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Options for --ui:")
+	printUsages(w, uiFlags)
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Options:")
+	printUsages(w, generalFlags)
+	fmt.Fprint(w, additional_help)
+}
+
+// pflag pads each set to its own widest flag, so take the lines from the combined set to keep
+// the descriptions of all groups in one column.
+func printUsages(w io.Writer, fs *pflag.FlagSet) {
+	lines := strings.Split(pflag.CommandLine.FlagUsages(), "\n")
+	fs.VisitAll(func(f *pflag.Flag) {
+		for _, line := range lines {
+			name, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+			if name == "--"+f.Name {
+				fmt.Fprintln(w, line)
+			}
+		}
+	})
+}
 
 const (
 	configFileName = "kanata-tray.toml"
-	logFilename    = "kanata_tray_lastrun.log"
 )
+
+// Each mode has its own log file, so a daemon and a UI can run side by side.
+func modeLogFilename() string {
+	switch {
+	case *daemon:
+		return "kanata_tray_daemon_lastrun.log"
+	case *ui:
+		return "kanata_tray_ui_lastrun.log"
+	}
+	return "kanata_tray_lastrun.log"
+}
 
 const additional_help = `
 Environment Variables:
@@ -54,11 +113,7 @@ func main() {
 	pflag.Parse()
 
 	if *help {
-		fmt.Println("kanata-tray: tray icon for kanata")
-		fmt.Println()
-		fmt.Println("Options:")
-		pflag.PrintDefaults()
-		fmt.Print(additional_help)
+		printHelp(os.Stdout)
 		os.Exit(1)
 	}
 
@@ -145,10 +200,17 @@ func mainImpl() error {
 		logDir = exeDirPath
 	}
 
-	logFilepath := filepath.Join(logDir, logFilename)
+	if *daemon && *ui {
+		return fmt.Errorf("--daemon and --ui are mutually exclusive")
+	}
+	if *connect != "" && !*ui {
+		return fmt.Errorf("--connect requires --ui")
+	}
+
+	logFilepath := filepath.Join(logDir, modeLogFilename())
 	logFile, err := os.Create(logFilepath)
 	if err != nil {
-		return fmt.Errorf("failed to create %s file: %v", logFilename, err)
+		return fmt.Errorf("failed to create %s file: %v", logFilepath, err)
 	}
 	// Check if stderr is available. Specifically it won't be, when running
 	// Windows binary compiled with -H=windowsgui ldflag.
@@ -170,8 +232,7 @@ func mainImpl() error {
 	log.Infof("kanata-tray config folder: %s", configFolder)
 	log.Infof("kanata-tray log folder: %s", logDir)
 
-	// Create <configFolder> and <configFolder>/icons if needed.
-	err = os.MkdirAll(filepath.Join(configFolder, "icons"), os.ModePerm)
+	err = os.MkdirAll(configFolder, os.ModePerm)
 	if err != nil {
 		return fmt.Errorf("failed to create directory: %v", err)
 	}
@@ -191,6 +252,15 @@ func mainImpl() error {
 	if err != nil {
 		return fmt.Errorf("while parsing config file %s: %v", cfgPath, err)
 	}
+	if *daemon {
+		return runDaemon(cfg)
+	}
+
+	err = os.MkdirAll(filepath.Join(configFolder, "icons"), os.ModePerm)
+	if err != nil {
+		return fmt.Errorf("failed to create directory: %v", err)
+	}
+
 	layerIcons := app_pkg.ResolveIcons(configFolder, cfg)
 
 	err = status_icons.CreateDefaultStatusIconsDirIfNotExists(configFolder)
@@ -208,20 +278,62 @@ func mainImpl() error {
 		ConfigFolder: configFolder,
 	}
 
+	if *ui {
+		return runUI(cfg, settings)
+	}
+	return runCombined(cfg, settings)
+}
+
+func startControlServer(port int, sup *supervisor.Supervisor) error {
+	ln, err := controlserver.ListenTCP(port)
+	if err != nil {
+		return fmt.Errorf("control server: %v", err)
+	}
+	go func() {
+		err := controlserver.Serve(sup, ln)
+		log.Errorf("control server at %s failed: %v", ln.Addr(), err)
+	}()
+	return nil
+}
+
+func waitForExitSignal() os.Signal {
+	sigCh := make(chan os.Signal, 10)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	sig := <-sigCh
+	log.Warnf("Received exit signal (%s)", sig)
+	return sig
+}
+
+func runDaemon(cfg *config.Config) error {
 	sup, err := supervisor.NewSupervisorFromConfig(*cfg)
 	if err != nil {
 		return err
 	}
 	go sup.Run()
 	if cfg.General.ControlServerEnable {
-		ln, err := controlserver.ListenTCP(cfg.General.ControlServerPort)
-		if err != nil {
-			log.Errorf("control server: %v", err)
-		} else {
-			go func() {
-				err := controlserver.Serve(sup, ln)
-				log.Errorf("control server at %s failed: %v", ln.Addr(), err)
-			}()
+		if err := startControlServer(cfg.General.ControlServerPort, sup); err != nil {
+			return err
+		}
+	} else {
+		log.Warnf("control_server_enable is not set; nothing can connect to this daemon")
+	}
+	if err := sup.StartAllDefaultPresets(); err != nil {
+		return err
+	}
+	waitForExitSignal()
+	sup.Shutdown(6 * time.Second)
+	return nil
+}
+
+func runCombined(cfg *config.Config, settings app_pkg.Settings) error {
+	sup, err := supervisor.NewSupervisorFromConfig(*cfg)
+	if err != nil {
+		return err
+	}
+	go sup.Run()
+	if cfg.General.ControlServerEnable {
+		if err := startControlServer(cfg.General.ControlServerPort, sup); err != nil {
+			log.Errorf("%v", err)
 		}
 	}
 
@@ -236,17 +348,14 @@ func mainImpl() error {
 		// it would unrecoverably crash from C (gtk_init) and leave orphaned kanata instances running.
 		// It's most likely not what we want, because e.g. if managed by systemd (or similar), it could
 		// keep spamming kanata processes if it has configured retry-on-fail.
+		// Use --daemon to run presets without a display.
 		if err := sup.StartAllDefaultPresets(); err != nil {
 			log.Errorf("autorun: %v", err)
 		}
 	}
 
-	sigCh := make(chan os.Signal, 10)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-
 	go func() {
-		sig := <-sigCh
-		log.Warnf("Received exit signal (%s)", sig)
+		waitForExitSignal()
 		sup.Shutdown(6 * time.Second)
 		os.Exit(1)
 	}()
@@ -259,5 +368,30 @@ func mainImpl() error {
 	// Put all cleanup in onExit, not after this call.
 	systray.Run(onReady, onExit)
 
+	return nil
+}
+
+func runUI(cfg *config.Config, settings app_pkg.Settings) error {
+	addr := *connect
+	if addr == "" {
+		if !cfg.General.ControlServerEnable {
+			return fmt.Errorf("no daemon address: pass --connect, or set control_server_enable in [general]")
+		}
+		addr = fmt.Sprintf("127.0.0.1:%d", cfg.General.ControlServerPort)
+	}
+	client := daemonclient.NewClient(addr)
+
+	go func() {
+		waitForExitSignal()
+		os.Exit(0)
+	}()
+
+	snapshot, events, unsubscribe := app_pkg.SubscribeRetrying(client)
+	log.Infof("connected to the daemon at %s", addr)
+
+	app := app_pkg.NewSystrayApp(client, settings)
+	// On macOS, systray.Run never returns: quitting terminates the process.
+	// Any cleanup goes in an onExit (the nil argument), not after this call.
+	systray.Run(func() { app.Start(snapshot, events, unsubscribe) }, nil)
 	return nil
 }
