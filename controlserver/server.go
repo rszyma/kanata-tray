@@ -2,6 +2,7 @@ package controlserver
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"time"
 
@@ -17,13 +18,17 @@ type handlers struct {
 	sup *supervisor.Supervisor
 }
 
-func RunControlServer(s *supervisor.Supervisor, port int) error {
+func ListenTCP(port int) (net.Listener, error) {
+	return net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+}
+
+// Serves the control API on ln until it fails.
+func Serve(s *supervisor.Supervisor, ln net.Listener) error {
 	h := handlers{sup: s}
 
 	mux := chi.NewRouter()
 
 	srv := &http.Server{
-		Addr:         fmt.Sprintf("127.0.0.1:%d", port),
 		Handler:      mux,
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
@@ -41,7 +46,7 @@ func RunControlServer(s *supervisor.Supervisor, port int) error {
 
 	mux.Get("/events", h.events)
 
-	log.Infof("Control server running at %s", srv.Addr)
+	log.Infof("Control server running at %s", ln.Addr())
 
-	return srv.ListenAndServe()
+	return srv.Serve(ln)
 }
