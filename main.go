@@ -208,7 +208,13 @@ func mainImpl() error {
 	}
 
 	logFilepath := filepath.Join(logDir, modeLogFilename())
-	logFile, err := os.Create(logFilepath)
+	logFlags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	if os.Getenv(app_pkg.RestartedEnv) != "" {
+		// Keep the log of the process this one replaces, it says why it restarted.
+		logFlags = os.O_WRONLY | os.O_CREATE | os.O_APPEND
+		os.Unsetenv(app_pkg.RestartedEnv)
+	}
+	logFile, err := os.OpenFile(logFilepath, logFlags, 0o644)
 	if err != nil {
 		return fmt.Errorf("failed to create %s file: %v", logFilepath, err)
 	}
