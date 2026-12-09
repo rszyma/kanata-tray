@@ -225,10 +225,12 @@ func mainImpl() error {
 		}
 	}
 
-	app := app_pkg.NewSystrayApp(sup, settings)
+	backend := app_pkg.InProcessBackend(sup)
+	snapshot, events, unsubscribe := app_pkg.SubscribeRetrying(backend)
+	app := app_pkg.NewSystrayApp(backend, settings)
 
 	onReady := func() {
-		app.Start()
+		app.Start(snapshot, events, unsubscribe)
 		// In theory autorun could run before app.Start, because supervisor can run fully headless,
 		// but worst case is worse: if attempted to run kanata-tray without display (e.g. login tty),
 		// it would unrecoverably crash from C (gtk_init) and leave orphaned kanata instances running.
