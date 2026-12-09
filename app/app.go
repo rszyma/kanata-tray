@@ -19,7 +19,7 @@ type Settings struct {
 }
 
 type SystrayApp struct {
-	sup      *supervisor.Supervisor
+	backend  Backend
 	settings Settings
 
 	presetNames  []string
@@ -41,19 +41,17 @@ type SystrayApp struct {
 	mQuit     *systray.MenuItem
 }
 
-func NewSystrayApp(sup *supervisor.Supervisor, settings Settings) *SystrayApp {
+func NewSystrayApp(backend Backend, settings Settings) *SystrayApp {
 	return &SystrayApp{
-		sup:             sup,
+		backend:         backend,
 		settings:        settings,
 		lastLayerPreset: -1,
 	}
 }
 
-// Builds the menu from the supervisor's presets and keeps it updated from its events.
+// Builds the menu from the snapshot and keeps it updated from the events.
 // Call from systray's onReady.
-func (a *SystrayApp) Start() {
-	snapshot, events, unsubscribe := a.sup.Subscribe()
-
+func (a *SystrayApp) Start(snapshot []supervisor.PresetInfo, events <-chan supervisor.Event, unsubscribe func()) {
 	a.setIcon(status_icons.Default)
 	systray.SetTooltip("kanata-tray")
 
@@ -89,7 +87,23 @@ func (a *SystrayApp) followEvents(snapshot []supervisor.PresetInfo, events <-cha
 		}
 		unsubscribe()
 		log.Warnf("lost the event stream, resubscribing")
-		snapshot, events, unsubscribe = a.sup.Subscribe()
+		snapshot, events, unsubscribe = SubscribeRetrying(a.backend)
+	}
+}
+
+// Retries until the backend accepts the subscription, e.g. until the daemon is reachable.
+func SubscribeRetrying(backend Backend) ([]supervisor.PresetInfo, <-chan supervisor.Event, func()) {
+	for i := 0; ; i++ {
+		snapshot, events, unsubscribe, err := backend.Subscribe()
+		if err == nil {
+			return snapshot, events, unsubscribe
+		}
+		if i == 0 {
+			log.Infof("can't reach the daemon, retrying every 2s: %v", err)
+		} else {
+			log.Debugf("subscribe failed: %v", err)
+		}
+		time.Sleep(2 * time.Second)
 	}
 }
 
@@ -127,19 +141,24 @@ func (a *SystrayApp) handleClicks() {
 	openLogsCh := multipleMenuItemsClickListener(a.mPresetLogs)
 	for {
 		select {
+		// The backend can be remote, so its calls don't block the other menu items.
 		case i := <-toggleCh:
-			if _, err := a.sup.TogglePreset(a.presetNames[i]); err != nil {
-				log.Errorf("toggling preset '%s' failed: %v", a.presetNames[i], err)
-			}
+			go func() {
+				if _, err := a.backend.TogglePreset(a.presetNames[i]); err != nil {
+					log.Errorf("toggling preset '%s' failed: %v", a.presetNames[i], err)
+				}
+			}()
 		case i := <-openLogsCh:
-			presetName := a.presetNames[i]
-			filename, err := a.sup.KanataLogFile(presetName)
-			if err != nil {
-				log.Warnf("No log file for preset '%s': %v", presetName, err)
-				continue
-			}
-			log.Debugf("Opening log file for preset '%s': '%s'", presetName, filename)
-			open.Start(filename)
+			go func() {
+				presetName := a.presetNames[i]
+				filename, err := a.backend.KanataLogFile(presetName)
+				if err != nil {
+					log.Warnf("No log file for preset '%s': %v", presetName, err)
+					return
+				}
+				log.Debugf("Opening log file for preset '%s': '%s'", presetName, filename)
+				open.Start(filename)
+			}()
 		case <-a.mOptions.ClickedCh:
 			open.Start(a.settings.ConfigFolder)
 		case <-a.mShowLogs.ClickedCh:
