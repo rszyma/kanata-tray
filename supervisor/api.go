@@ -66,15 +66,7 @@ func (s *Supervisor) ToggleAllDefaultPresets() (msg string, err error) {
 func (s *Supervisor) Subscribe() (snapshot []PresetInfo, events <-chan Event, unsubscribe func()) {
 	ch := make(chan Event, subscriberBuffer)
 	s.do(func() {
-		snapshot = make([]PresetInfo, len(s.presets))
-		for i, p := range s.presets {
-			snapshot[i] = PresetInfo{
-				Name:    p.Name,
-				Status:  s.statuses[i],
-				Autorun: p.Config.Autorun,
-				Layer:   s.activeLayers[i],
-			}
-		}
+		snapshot = s.snapshot()
 		s.subscribers[ch] = struct{}{}
 	})
 	unsubscribe = func() {
@@ -115,4 +107,17 @@ func (s *Supervisor) doPreset(presetName string, fn func(i int)) error {
 		}
 	})
 	return err
+}
+
+func (s *Supervisor) snapshot() []PresetInfo {
+	snapshot := make([]PresetInfo, len(s.presets))
+	for i, p := range s.presets {
+		snapshot[i] = PresetInfo{
+			Name:    p.Name,
+			Status:  s.statuses[i],
+			Autorun: p.Config.Autorun,
+			Layer:   s.activeLayers[i],
+		}
+	}
+	return snapshot
 }

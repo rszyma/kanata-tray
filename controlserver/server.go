@@ -39,6 +39,8 @@ func RunControlServer(s *supervisor.Supervisor, port int) error {
 	mux.HandleFunc("/toggle/{preset_name}", WrapGenericResp(h.toggleSpecific))
 	mux.HandleFunc("/toggle_all_default", WrapGenericResp(h.toggleAllDefault))
 
+	mux.Get("/events", h.events)
+
 	log.Infof("Control server running at %s", srv.Addr)
 
 	return srv.ListenAndServe()
