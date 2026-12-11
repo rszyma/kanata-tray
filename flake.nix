@@ -49,11 +49,17 @@
 
           formatter.${system} = nixpkgs.legacyPackages.${system}.nixfmt-tree;
         }
+        # NixOS tests don't evaluate on darwin hosts: qemu-vm.nix starts virtiofsd, which is Linux-only.
+        // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          checks.${system}.nixos-module = pkgs.testers.runNixOSTest (import ./nix/nixosTest.nix self);
+        }
       )
     )
     // {
       homeManagerModules.kanata-tray = import ./nix/hmModule.nix self;
       homeManagerModules.default = self.homeManagerModules.kanata-tray;
+      nixosModules.kanata-tray = import ./nix/nixosModule.nix self;
+      nixosModules.default = self.nixosModules.kanata-tray;
     };
 
   # Does this even work?
