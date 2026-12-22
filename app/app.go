@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"runtime"
@@ -278,6 +279,11 @@ func presetTitle(presetName string, status supervisor.KanataStatus) string {
 func (a *SystrayApp) setIcon(icon status_icons.Icon) {
 	if len(icon.Data) == 0 {
 		log.Errorf("refusing to set an empty tray icon")
+		return
+	}
+	// Skip identical icons. Each set is costly even with the same bytes: on
+	// Linux systray writes a new temp file and the tray host reloads it.
+	if icon.IsTemplate == a.currentIcon.IsTemplate && bytes.Equal(icon.Data, a.currentIcon.Data) {
 		return
 	}
 	a.currentIcon = icon
