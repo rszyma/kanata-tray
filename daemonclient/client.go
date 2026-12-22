@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/rszyma/kanata-tray/controlserver"
@@ -20,11 +22,20 @@ type Client struct {
 	http *http.Client
 }
 
-// addr is `host:port`.
+// addr is `host:port`, or the path of a Unix socket if it contains a "/".
 func NewClient(addr string) *Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	base := "http://" + addr
+	if strings.Contains(addr, "/") {
+		var dialer net.Dialer
+		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "unix", addr)
+		}
+		base = "http://localhost"
+	}
 	return &Client{
-		base: "http://" + addr,
-		http: &http.Client{Timeout: 10 * time.Second},
+		base: base,
+		http: &http.Client{Transport: transport, Timeout: 10 * time.Second},
 	}
 }
 
@@ -71,7 +82,8 @@ func (c *Client) Subscribe() ([]supervisor.PresetInfo, <-chan supervisor.Event, 
 		cancel()
 		return nil, nil, nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	// No timeout: /events stays open.
+	resp, err := (&http.Client{Transport: c.http.Transport}).Do(req)
 	if err != nil {
 		cancel()
 		return nil, nil, nil, err

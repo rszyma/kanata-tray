@@ -45,7 +45,7 @@ var (
 	daemon = modeFlags.Bool("daemon", false, "Run presets and serve the control API, without a tray icon.")
 	ui     = modeFlags.Bool("ui", false, "Show the tray icon of a running --daemon, without running presets.")
 
-	connect = uiFlags.String("connect", "", "host:port of the daemon (default: from [general] in own config).")
+	connect = uiFlags.String("connect", "", "host:port of the daemon, or the path of a Unix socket (default: from [general] in own config).")
 
 	logLevel = generalFlags.Uint("log-level", uint(log.INFO), "Set log level for kanata-tray (1-debug, 2-info, 3-warn) (NOTE: doesn't affect kanata logging level).")
 	version  = generalFlags.Bool("version", false, "Print the version and exit.")

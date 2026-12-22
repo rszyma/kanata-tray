@@ -37,6 +37,12 @@ func status(s supervisor.KanataStatus) func(supervisor.Event) bool {
 }
 
 func TestDaemonAndClient(t *testing.T) {
+	for _, network := range []string{"tcp", "unix"} {
+		t.Run(network, func(t *testing.T) { testDaemonAndClient(t, network) })
+	}
+}
+
+func testDaemonAndClient(t *testing.T, network string) {
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
 	t.Setenv("HOME", dir)
@@ -69,7 +75,11 @@ func TestDaemonAndClient(t *testing.T) {
 	go s.Run()
 	defer s.Shutdown(5 * time.Second)
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	addr := "127.0.0.1:0"
+	if network == "unix" {
+		addr = filepath.Join(dir, "control.sock")
+	}
+	ln, err := net.Listen(network, addr)
 	if err != nil {
 		t.Fatal(err)
 	}
