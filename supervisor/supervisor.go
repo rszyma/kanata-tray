@@ -175,7 +175,9 @@ func (s *Supervisor) Run() {
 		case fn := <-s.cmdCh:
 			fn()
 		case event := <-serverMessageCh:
-			log.Debugf("Received an event from kanata (preset=%s): %v, ", event.PresetName, pp.Sprint(event.Item))
+			if log.Level() <= log.DEBUG {
+				log.Debugf("Received an event from kanata (preset=%s): %v, ", event.PresetName, pp.Sprint(event.Item))
+			}
 			i, err := s.indexFromPresetName(event.PresetName)
 			if err != nil {
 				continue
